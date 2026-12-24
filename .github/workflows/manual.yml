@@ -1,0 +1,52 @@
+# This is a basic workflow that is manually triggered
+name: Build Signed AAB and APK
+on: [push]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Preparar carpeta www
+        run: |
+          mkdir -p www
+          mv index.html* www/index.html
+
+      - name: Configurar Capacitor y Android
+        run: |
+          npm init -y
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
+          npx cap init "Nica World 3D" "com.nicaworld.game" --web-dir www
+          npx cap add android
+          npx cap sync
+
+      - name: Generar Keystore de Firma
+        run: |
+          keytool -genkey -v -keystore release.keystore -alias nicakey -keyalg RSA -keysize 2048 -validity 10000 -storepass "${{ secrets.KEYSTORE_PASS }}" -keypass "${{ secrets.KEYSTORE_PASS }}" -dname "CN=NicaWorld, OU=Game, O=NicaDev, L=Managua, ST=Managua, C=NI"
+
+      - name: Compilar y Firmar AAB y APK
+        run: |
+          cd android
+          ./gradlew bundleRelease assembleRelease \
+            -Pandroid.injected.signing.store.file=$GITHUB_WORKSPACE/release.keystore \
+            -Pandroid.injected.signing.store.password="${{ secrets.KEYSTORE_PASS }}" \
+            -Pandroid.injected.signing.key.alias=nicakey \
+            -Pandroid.injected.signing.key.password="${{ secrets.KEYSTORE_PASS }}"
+
+      - name: Guardar AAB, APK y Keystore
+        uses: actions/upload-artifact@v4
+        with:
+          name: playstore-and-apk
+          path: |
+            android/app/build/outputs/bundle/release/app-release.aab
+            android/app/build/outputs/apk/release/app-release.apk
+            release.keystore
+
